@@ -61,7 +61,7 @@ export function SetupScreen({ onConnected }: { onConnected: () => void | Promise
       <div className="flex w-full max-w-[480px] flex-col gap-6">
         <div className="flex items-center justify-center gap-2.5">
           <LogoMark />
-          <span className="text-sm font-semibold text-text">Trade You</span>
+          <span className="sr-only">Trade You</span>
           <PracticeBadge />
         </div>
 

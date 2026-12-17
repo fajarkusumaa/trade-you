@@ -19,6 +19,8 @@ import { useInstrumentMeta } from "@/hooks/useInstrumentMeta";
 import { usePrices } from "@/hooks/usePrices";
 import { OrderPanel, type FillInfo, type Side } from "./OrderPanel";
 import { PositionsPanel, type BottomTab } from "./PositionsPanel";
+import { QuickTrade } from "./QuickTrade";
+import { BottomResizeHandle, LayoutToggles, useLayout } from "./Layout";
 import { Toasts, type ToastItem } from "./Toasts";
 import { TopBar } from "./TopBar";
 import { Watchlist } from "./Watchlist";
@@ -36,6 +38,16 @@ function readStoredInstrument(): InstrumentName {
     // storage unavailable
   }
   return DEFAULT_INSTRUMENT;
+}
+
+const QUICK_KEY = "tradeyou.quickTrade";
+
+function readQuickOn(): boolean {
+  try {
+    return window.localStorage.getItem(QUICK_KEY) !== "0";
+  } catch {
+    return true;
+  }
 }
 
 export function Terminal({ config }: { config: ConfigStatus }) {
@@ -147,13 +159,70 @@ export function Terminal({ config }: { config: ConfigStatus }) {
     [push, refreshAccount, changeTab, history.data, loadHistory],
   );
 
+  const closeMany = useCallback(
+    async (list: Trade[], label: string) => {
+      const results = await Promise.allSettled(
+        list.map((t) => postJSON<CloseResult>(`/api/trades/${encodeURIComponent(t.id)}/close`)),
+      );
+      let closed = 0;
+      let realized = 0;
+      const errors: string[] = [];
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value.ok) {
+          closed++;
+          realized += r.value.realizedPL;
+        } else {
+          errors.push(r.status === "fulfilled" ? (r.value.ok ? "" : r.value.error) : errorMessage(r.reason));
+        }
+      }
+      const plText = `Realized P/L ${formatUSD(realized, { sign: true })}`;
+      if (errors.length === 0) {
+        push({
+          kind: "success",
+          title: `Closed ${closed} position${closed === 1 ? "" : "s"}`,
+          detail: label,
+          meta: plText,
+          action: { label: "View history", onClick: () => changeTab("history") },
+        });
+      } else {
+        push({
+          kind: "error",
+          title: `Closed ${closed} of ${list.length} positions`,
+          detail: errors[0],
+          meta: closed > 0 ? plText : label,
+        });
+      }
+      await refreshAccount();
+      if (history.data) void loadHistory();
+    },
+    [push, refreshAccount, changeTab, history.data, loadHistory],
+  );
+
+  const { layout, toggle: togglePanel, setBottomHeight } = useLayout();
+  const [quickOn, setQuickOn] = useState<boolean>(readQuickOn);
+  const toggleQuick = () =>
+    setQuickOn((on) => {
+      try {
+        window.localStorage.setItem(QUICK_KEY, on ? "0" : "1");
+      } catch {
+        // ignore
+      }
+      return !on;
+    });
+
   const tick = ticks[selected];
 
   return (
     <div className="flex h-full min-w-[1200px] flex-col overflow-hidden" style={{ background: APP_BACKGROUND }}>
-      <TopBar config={config} account={account} totalPL={totalPL} status={status} />
+      <TopBar
+        config={config}
+        account={account}
+        totalPL={totalPL}
+        status={status}
+        layoutControls={<LayoutToggles layout={layout} onToggle={togglePanel} />}
+      />
       <div className="flex min-h-0 flex-1">
-        <Watchlist selected={selected} onSelect={select} ticks={ticks} meta={meta} />
+        {layout.left && <Watchlist selected={selected} onSelect={select} ticks={ticks} meta={meta} />}
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1">
             <ChartPanel
@@ -161,30 +230,72 @@ export function Terminal({ config }: { config: ConfigStatus }) {
               tick={tick ?? null}
               prevDailyClose={meta?.[selected]?.prevDailyClose ?? null}
               trades={selectedTrades}
+              overlay={
+                quickOn ? (
+                  <QuickTrade
+                    key={selected}
+                    instrument={selected}
+                    tick={tick}
+                    marginRate={meta?.[selected]?.marginRate ?? null}
+                    freeMargin={account?.marginAvailable ?? null}
+                    onFilled={onFilled}
+                    onFailed={onFailed}
+                  />
+                ) : null
+              }
+              headerActions={
+                <button
+                  type="button"
+                  onClick={toggleQuick}
+                  aria-pressed={quickOn}
+                  aria-label="One-click trading"
+                  title={`One-click trading ${quickOn ? "on" : "off"} — orders are sent immediately, without confirmation`}
+                  className={`flex size-[34px] shrink-0 items-center justify-center rounded-control border transition-colors ${
+                    quickOn ? "border-accent/40 bg-accent/10" : "border-transparent bg-surface-2 hover:bg-border"
+                  }`}
+                >
+                  <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={quickOn ? "text-accent" : "text-muted"} aria-hidden="true">
+                    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                  </svg>
+                </button>
+              }
             />
           </div>
-          <PositionsPanel
-            tab={tab}
-            onTab={changeTab}
-            trades={trades}
-            ticks={ticks}
-            account={account}
-            totalPL={totalPL}
-            history={history}
-            onClose={closeTrade}
-          />
+          {layout.bottom && (
+            <div className="relative z-20 shrink-0" style={{ height: layout.bottomHeight }}>
+              <BottomResizeHandle height={layout.bottomHeight} onResize={setBottomHeight} />
+              <PositionsPanel
+                tab={tab}
+                onTab={changeTab}
+                trades={trades}
+                ticks={ticks}
+                account={account}
+                totalPL={totalPL}
+                history={history}
+                onClose={closeTrade}
+                onCloseMany={closeMany}
+                symbol={selected}
+              />
+            </div>
+          )}
         </main>
-        <OrderPanel
-          key={selected}
-          instrument={selected}
-          tick={tick}
-          marginRate={meta?.[selected]?.marginRate ?? null}
-          account={account}
-          onFilled={onFilled}
-          onFailed={onFailed}
-        />
+        {layout.right && (
+          <OrderPanel
+            key={selected}
+            instrument={selected}
+            tick={tick}
+            marginRate={meta?.[selected]?.marginRate ?? null}
+            account={account}
+            onFilled={onFilled}
+            onFailed={onFailed}
+          />
+        )}
       </div>
-      <Toasts toasts={toasts} onDismiss={dismiss} />
+      <Toasts
+        toasts={toasts}
+        onDismiss={dismiss}
+        offset={{ right: (layout.right ? 300 : 0) + 16, bottom: (layout.bottom ? layout.bottomHeight : 0) + 16 }}
+      />
     </div>
   );
 }

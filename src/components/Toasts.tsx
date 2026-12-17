@@ -14,11 +14,21 @@ export interface ToastItem {
 
 const DURATION = { success: 8000, error: 12000 };
 
-export function Toasts({ toasts, onDismiss }: { toasts: ToastItem[]; onDismiss: (id: number) => void }) {
+export function Toasts({
+  toasts,
+  onDismiss,
+  offset = { right: 316, bottom: 228 },
+}: {
+  toasts: ToastItem[];
+  onDismiss: (id: number) => void;
+  /** Distance from the viewport edges, so toasts sit in the chart's bottom-right corner. */
+  offset?: { right: number; bottom: number };
+}) {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed right-[316px] bottom-[228px] z-50 flex w-[300px] flex-col gap-2"
+      className="pointer-events-none fixed z-50 flex w-[300px] flex-col gap-2"
+      style={{ right: offset.right, bottom: offset.bottom }}
     >
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} onDismiss={onDismiss} />

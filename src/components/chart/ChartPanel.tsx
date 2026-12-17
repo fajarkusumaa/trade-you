@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Granularity, IndicatorConfig, InstrumentName, Tick, Trade } from "@/lib/types";
 import { getInstrument } from "@/lib/instruments";
 import ChartHeader from "./ChartHeader";
@@ -17,9 +17,11 @@ export interface ChartPanelProps {
   tick: Tick | null; // latest tick for this instrument
   prevDailyClose: number | null; // for header change / %
   trades: Trade[]; // open trades of this instrument (entry/SL/TP lines)
+  overlay?: ReactNode; // shown at the chart's top-left, above the legend (one-click trading)
+  headerActions?: ReactNode; // extra controls at the end of the chart header
 }
 
-export default function ChartPanel({ instrument, tick, prevDailyClose, trades }: ChartPanelProps) {
+export default function ChartPanel({ instrument, tick, prevDailyClose, trades, overlay, headerActions }: ChartPanelProps) {
   const inst = getInstrument(instrument);
   const [prefs, setPrefs] = useState<ChartPrefs>(loadPrefs);
   const { timeframe, indicators } = prefs;
@@ -78,11 +80,16 @@ export default function ChartPanel({ instrument, tick, prevDailyClose, trades }:
       <ChartHeader inst={inst} price={price} prevDailyClose={prevDailyClose}>
         <TimeframeControl value={timeframe} onChange={setTimeframe} />
         <IndicatorMenu indicators={indicators} onChange={setIndicators} />
+        {headerActions}
       </ChartHeader>
 
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="absolute inset-0" />
-        <Legend items={legend} onToggle={toggle} onRemove={remove} />
+        <div className="pointer-events-none absolute left-3 top-2.5 z-10 flex flex-col items-start gap-2">
+          {overlay}
+          <Legend items={legend} onToggle={toggle} onRemove={remove} part="main" />
+        </div>
+        <Legend items={legend} onToggle={toggle} onRemove={remove} part="panes" />
 
         {loading && !error && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center" role="status">

@@ -7,21 +7,23 @@ interface Props {
   items: LegendItem[];
   onToggle: (id: string) => void;
   onRemove: (id: string) => void;
+  /** "main": the price-pane list (positioned by the parent). "panes": absolutely positioned lower-pane legends. */
+  part: "main" | "panes";
 }
 
 /**
  * Price-pane legend (overlays, plus hidden oscillators so they can be shown
  * again) and one compact legend at the top-left of each lower pane.
  */
-export default function Legend({ items, onToggle, onRemove }: Props) {
-  const main = items.filter((i) => !i.lower || !i.visible);
-  const panes = items.filter((i) => i.lower && i.visible && i.top !== null);
+export default function Legend({ items, onToggle, onRemove, part }: Props) {
+  const main = part === "main" ? items.filter((i) => !i.lower || !i.visible) : [];
+  const panes = part === "panes" ? items.filter((i) => i.lower && i.visible && i.top !== null) : [];
   return (
     <>
       {main.length > 0 && (
         <ul
           aria-label="Indicator legend"
-          className="pointer-events-auto absolute left-3 top-2.5 z-10 flex flex-col gap-0.5 rounded-control bg-bg/90 px-2 py-1.5"
+          className="pointer-events-auto flex flex-col gap-0.5 rounded-control bg-bg/90 px-2 py-1.5"
         >
           {main.map((item) => (
             <Row key={item.id} item={item} onToggle={onToggle} onRemove={onRemove} />

@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { formatLots, formatPrice, formatUSD, getInstrument } from "@/lib/instruments";
-import type { AccountSummary, ClosedTrade, Trade } from "@/lib/types";
+import type { AccountSummary, ClosedTrade, InstrumentName, Trade } from "@/lib/types";
+import { BulkActions } from "./BulkActions";
 import type { TickMap } from "@/hooks/usePrices";
 import { XIcon } from "./icons";
 import { GLASS, currentExitPrice, liveTradePL, plColor, sideLabel, unitsToLots } from "./ui";
@@ -19,6 +20,8 @@ interface PositionsPanelProps {
   history: { data: ClosedTrade[] | null; loading: boolean; error: string | null };
   /** Returns an error message, or null on success. */
   onClose: (trade: Trade) => Promise<string | null>;
+  onCloseMany: (trades: Trade[], label: string) => Promise<void>;
+  symbol: InstrumentName; // instrument on the chart, for "Close all <symbol>"
 }
 
 const TABS: { id: BottomTab; label: (n: number) => string }[] = [
@@ -27,7 +30,18 @@ const TABS: { id: BottomTab; label: (n: number) => string }[] = [
   { id: "history", label: () => "History" },
 ];
 
-export function PositionsPanel({ tab, onTab, trades, ticks, account, totalPL, history, onClose }: PositionsPanelProps) {
+export function PositionsPanel({
+  tab,
+  onTab,
+  trades,
+  ticks,
+  account,
+  totalPL,
+  history,
+  onClose,
+  onCloseMany,
+  symbol,
+}: PositionsPanelProps) {
   const count = trades?.length ?? 0;
 
   const onTabKey = (e: ReactKeyboardEvent, i: number) => {
@@ -38,8 +52,9 @@ export function PositionsPanel({ tab, onTab, trades, ticks, account, totalPL, hi
   };
 
   return (
-    <section aria-label="Positions and history" className={`flex h-[212px] shrink-0 flex-col border-t ${GLASS}`}>
-      <div role="tablist" aria-label="Account activity" className="flex h-11 shrink-0 items-end gap-6 border-b border-border px-6">
+    <section aria-label="Positions and history" className={`flex h-full flex-col border-t ${GLASS}`}>
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border pr-6">
+      <div role="tablist" aria-label="Account activity" className="flex h-11 items-end gap-6 px-6">
         {TABS.map((t, i) => {
           const active = t.id === tab;
           return (
@@ -61,6 +76,10 @@ export function PositionsPanel({ tab, onTab, trades, ticks, account, totalPL, hi
             </button>
           );
         })}
+      </div>
+      {tab === "positions" && trades && trades.length > 0 && (
+        <BulkActions trades={trades} ticks={ticks} symbol={symbol} onCloseMany={onCloseMany} />
+      )}
       </div>
 
       <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto px-6 pt-1">
@@ -302,8 +321,8 @@ function HistoryTable({ data, loading, error }: { data: ClosedTrade[] | null; lo
               <td className={`${TD} num text-right`}>{formatPrice(inst, t.closePrice)}</td>
               <td className={`${TD} num text-right text-muted`}>{timeFmt.format(t.openTime * 1000)}</td>
               <td className={`${TD} num text-right text-muted`}>{timeFmt.format(t.closeTime * 1000)}</td>
-              <td className={`${TD} num text-right font-semibold ${plColor(t.realizedPL)}`}>
-                {formatUSD(t.realizedPL, { sign: true })}
+              <td className={`${TD} num text-right font-semibold`}>
+                <span className={plColor(t.realizedPL)}>{formatUSD(t.realizedPL, { sign: true })}</span>
               </td>
             </tr>
           );

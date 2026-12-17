@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AccountSummary, ConfigStatus } from "@/lib/types";
 import { formatUSD } from "@/lib/instruments";
 import type { ConnectionStatus } from "@/hooks/usePrices";
@@ -14,9 +14,11 @@ interface TopBarProps {
   /** Live total unrealized P/L of open trades (falls back to the API value). */
   totalPL: number | null;
   status: ConnectionStatus;
+  /** Panel show/hide toggles, rendered just before the settings button. */
+  layoutControls?: ReactNode;
 }
 
-export function TopBar({ config, account, totalPL, status }: TopBarProps) {
+export function TopBar({ config, account, totalPL, status, layoutControls }: TopBarProps) {
   const pl = totalPL ?? account?.unrealizedPL ?? null;
   const equity = account ? (totalPL !== null ? account.balance + totalPL : account.nav) : null;
   const dash = "—";
@@ -25,7 +27,7 @@ export function TopBar({ config, account, totalPL, status }: TopBarProps) {
     <header className={`relative z-20 flex h-14 shrink-0 items-center gap-6 border-b px-6 ${GLASS}`}>
       <div className="flex items-center gap-2.5">
         <LogoMark />
-        <span className="text-sm font-semibold text-text">Trade You</span>
+        <span className="sr-only">Trade You</span>
         <PracticeBadge />
         {config.mock && (
           <span className="rounded bg-accent/[0.14] px-2 py-[3px] text-[11px] leading-[13px] font-semibold tracking-[0.6px] text-accent">
@@ -51,6 +53,7 @@ export function TopBar({ config, account, totalPL, status }: TopBarProps) {
       <div className="flex-1" />
 
       <ConnectionPill status={status} />
+      {layoutControls}
       <SettingsMenu accountId={config.accountId} />
     </header>
   );
