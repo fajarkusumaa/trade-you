@@ -40,3 +40,5 @@ Serves realistic synthetic prices, candles and an in-memory account so you can t
 - `src/components/chart/*`, `src/lib/indicators.ts` — chart, indicators (EMA, SMA, Bollinger, RSI, MACD, Stochastic, ATR)
 - `src/components/*`, `src/hooks/*` — terminal UI and data hooks
 - `docs/CONTRACT.md` — API contract between server and UI
+- `docs/ROADMAP.md` — what's designed but not built yet, with implementation notes (start here when picking the project back up)
+- `design/Trade You.pen` — pen.dev design file (desktop, mobile, and upcoming features)
