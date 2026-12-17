@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Trade You
 
-## Getting Started
+A calm, minimal web trading terminal for **practicing** forex and gold (XAU/USD), connected to an
+[OANDA](https://www.oanda.com) practice (demo) account. Live prices, candlestick chart with indicators,
+market orders with Stop Loss / Take Profit, open positions and history.
 
-First, run the development server:
+Built with Next.js 16, React 19, Tailwind CSS v4 and TradingView Lightweight Charts v5.
+
+## Run it
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. On first run you'll see the **Connect your OANDA account** screen:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Create a free practice account at oanda.com.
+2. In the practice portal open **Manage API Access** and generate a token.
+3. Paste the token and your Account ID (e.g. `101-001-1234567-001`), then **Connect**.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Credentials are saved to `.data/oanda.json` on your machine (gitignored, file mode 600) and are never
+sent to the browser. You can also set them via `.env.local` (see `.env.example`).
 
-## Learn More
+Only the **practice** environment is supported — no real money.
 
-To learn more about Next.js, take a look at the following resources:
+### Mock mode (no OANDA account needed)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+TRADEYOU_MOCK=1 npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Serves realistic synthetic prices, candles and an in-memory account so you can try the UI any time
+(including weekends, when the forex market is closed).
 
-## Deploy on Vercel
+## Project layout
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/app/api/*` — server routes that talk to OANDA (token stays server-side)
+- `src/lib/server/*` — OANDA client, credentials, mock provider
+- `src/components/chart/*`, `src/lib/indicators.ts` — chart, indicators (EMA, SMA, Bollinger, RSI, MACD, Stochastic, ATR)
+- `src/components/*`, `src/hooks/*` — terminal UI and data hooks
+- `docs/CONTRACT.md` — API contract between server and UI

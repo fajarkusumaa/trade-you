@@ -1,6 +1,15 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
+# ---------- Secrets (NEVER commit) ----------
+# OANDA API token + account ID saved from the setup screen
+/.data/
+# env files (keep only the template)
+.env*
+!.env.example
+*.pem
+*.key
+
+# ---------- Dependencies ----------
 /node_modules
 /.pnp
 .pnp.*
@@ -10,32 +19,37 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# ---------- Build output / caches ----------
 /.next/
 /out/
-
-# production
 /build
+/dist
+/coverage
+.turbo
+.swc
+.eslintcache
+*.tsbuildinfo
+next-env.d.ts
 
-# misc
-.DS_Store
-*.pem
-
-# debug
+# ---------- Logs ----------
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
+# ---------- Deploy ----------
 .vercel
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# ---------- OS / editor ----------
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# ---------- Local AI tool state ----------
+.claude/settings.local.json

@@ -1,26 +1,60 @@
 @import "tailwindcss";
 
+/* Design tokens — mirror the "Trade You" pen.dev design. Dark only. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0e1014;
+  --surface: #15181e;
+  --surface-2: #1b1f27;
+  --border: #242933;
+  --text: #e6e8ec;
+  --text-muted: #8b93a1;
+  --text-faint: #5b6270;
+  --buy: #1fa971;
+  --sell: #e0484e;
+  --accent: #5b8cff;
+  --practice: #f2b84b;
+  --ema-fast: #f2b84b;
+  --ema-slow: #5b8cff;
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-buy: var(--buy);
+  --color-sell: var(--sell);
+  --color-accent: var(--accent);
+  --color-practice: var(--practice);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --radius-control: 8px;
+  --radius-panel: 12px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+}
+
+/* Numbers never jump width when prices tick. */
+.num {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
