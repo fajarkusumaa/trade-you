@@ -76,6 +76,35 @@ export function plUSD(inst: Instrument, units: number, from: number, to: number)
   return isUsdQuote(inst) ? quotePL : quotePL / to;
 }
 
+// ---------- risk sizing ----------
+
+/** USD lost by 1 lot if price moves from entry to stopLoss (always >= 0). Uses plUSD so USD_XXX pairs convert. */
+export function lossPerLotUSD(inst: Instrument, entry: number, stopLoss: number): number {
+  if (!Number.isFinite(entry) || !Number.isFinite(stopLoss) || stopLoss <= 0) return 0;
+  return Math.abs(plUSD(inst, inst.unitsPerLot, entry, stopLoss));
+}
+
+/**
+ * Lots that risk at most riskUSD if SL is hit; floored to 0.01 (with a small
+ * epsilon so 0.29999999 -> 0.30 is not lost to float error, but never rounds up
+ * past the target). Returns 0 for invalid input (non-finite, riskUSD <= 0,
+ * entry === stopLoss).
+ */
+export function lotsForRisk(inst: Instrument, entry: number, stopLoss: number, riskUSD: number): number {
+  if (!Number.isFinite(riskUSD) || riskUSD <= 0 || entry === stopLoss) return 0;
+  const perLot = lossPerLotUSD(inst, entry, stopLoss);
+  if (!Number.isFinite(perLot) || perLot <= 0) return 0;
+  let hundredths = Math.floor((riskUSD / perLot) * 100 + 1e-9);
+  // The epsilon may only rescue float error; step back if it pushed past the target.
+  while (hundredths > 0 && (hundredths / 100) * perLot > riskUSD * (1 + 1e-12)) hundredths--;
+  return Math.max(0, hundredths) / 100;
+}
+
+/** Take-profit price at R multiples of the SL distance, on the opposite side of entry from the stop. */
+export function takeProfitFromR(entry: number, stopLoss: number, r: number): number {
+  return entry + (entry - stopLoss) * r;
+}
+
 // ---------- formatting ----------
 
 export function formatPrice(inst: Instrument, price: number): string {

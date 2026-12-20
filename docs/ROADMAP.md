@@ -37,6 +37,8 @@ npm run dev                     # mode asli: masukkan API token + Account ID di 
 - Watchlist 8 instrumen, panel order (konfirmasi, berhasil, error), tabel posisi dan history (P/L berwarna).
 - One-click trading ala MT5, bulk close (all, profit, loss, buy, sell, per instrumen).
 - Layout: panel bawah bisa di-resize, panel kiri, kanan, dan bawah bisa disembunyikan.
+- Risk calculator di panel order (mode `Lot | Risk %`, chip risiko, TP 1R/2R/3R). Tampilannya diturunkan dari
+  style panel order yang ada, belum dicocokkan dengan frame `Order Panel — Risk Calculator`.
 
 ---
 
@@ -44,7 +46,7 @@ npm run dev                     # mode asli: masukkan API token + Account ID di 
 
 Urutan di bawah adalah urutan pengerjaan yang disarankan.
 
-### 1. Risk calculator di panel order
+### 1. Risk calculator di panel order ✅ sudah di-code
 **Frame:** `Order Panel — Risk Calculator`
 
 - Saklar `Lot | Risk %` di atas field lot.
