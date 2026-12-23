@@ -53,3 +53,6 @@ Thumbs.db
 
 # ---------- Local AI tool state ----------
 .claude/settings.local.json
+
+# python
+__pycache__/

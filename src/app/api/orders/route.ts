@@ -1,10 +1,8 @@
 import type { NextRequest } from "next/server";
 import type { OrderRequest, OrderResult } from "@/lib/types";
 import { isInstrumentName } from "@/lib/instruments";
-import { isMockMode } from "@/lib/server/credentials";
-import { placeMarketOrder } from "@/lib/server/oanda";
-import { mockPlaceOrder } from "@/lib/server/mock";
-import { errorResponse, json, jsonError, requireCredentials } from "@/lib/server/http";
+import { getBroker } from "@/lib/server/broker";
+import { errorResponse, json, jsonError } from "@/lib/server/http";
 
 const MAX_UNITS = 100_000_000;
 
@@ -35,11 +33,10 @@ export async function POST(request: NextRequest) {
   const order = parseOrder(body);
   if (typeof order === "string") return jsonError(order, 400, { ok: false });
 
-  if (isMockMode()) return json<OrderResult>(mockPlaceOrder(order));
-  const creds = await requireCredentials();
-  if (creds instanceof Response) return creds;
+  const broker = await getBroker();
+  if (broker instanceof Response) return broker;
   try {
-    return json<OrderResult>(await placeMarketOrder(creds, order));
+    return json<OrderResult>(await broker.placeMarketOrder(order));
   } catch (e) {
     return errorResponse(e, true);
   }

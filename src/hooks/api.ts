@@ -34,6 +34,14 @@ export function postJSON<T>(url: string, data?: unknown): Promise<T> {
   });
 }
 
+export function putJSON<T>(url: string, data: unknown): Promise<T> {
+  return fetchJSON<T>(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong";
 }

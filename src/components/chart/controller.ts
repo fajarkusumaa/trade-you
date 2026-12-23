@@ -35,6 +35,7 @@ import {
   type LineSpec,
 } from "./model";
 import type { LegendItem, LegendValue, Store } from "./store";
+import { ZonesPrimitive } from "./zones";
 
 type IndicatorSeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 
@@ -43,9 +44,23 @@ interface BuiltIndicator {
   spec: IndicatorSpec;
   series: IndicatorSeries[]; // parallel to spec.lines
   paneIndex: number;
+  zones: ZonesPrimitive | null;
 }
 
 const ts = (t: number) => t as UTCTimestamp;
+
+export type BulkLineKind = "sl" | "tp";
+
+/** Draggable SL/TP lines that apply to a group of positions (null price = no line). */
+export interface BulkLines {
+  sl: number | null;
+  tp: number | null;
+  slTitle: string;
+  tpTitle: string;
+}
+
+/** Pixels from a line within which it can be grabbed. */
+const GRAB_PX = 6;
 
 function pointAt(line: LineSpec, time: number, i: number): LineData | HistogramData | WhitespaceData {
   const v = line.values[i];
@@ -79,9 +94,15 @@ export class ChartController {
   private hoverIndex: number | null = null;
   private raf = 0;
   private resizeObserver: ResizeObserver;
+  private bulk: BulkLines | null = null;
+  private bulkLines: Partial<Record<BulkLineKind, IPriceLine>> = {};
+  private hoverLine: BulkLineKind | null = null;
+  private dragging: BulkLineKind | null = null;
+  /** Called while a bulk SL/TP line is dragged, with the new (rounded) price. */
+  onBulkDrag: ((kind: BulkLineKind, price: number) => void) | null = null;
 
   constructor(
-    container: HTMLElement,
+    private container: HTMLElement,
     private legend: Store<LegendItem[]>,
   ) {
     const mono =
@@ -144,10 +165,21 @@ export class ChartController {
     this.chart.subscribeCrosshairMove(this.onCrosshairMove);
     this.resizeObserver = new ResizeObserver(() => this.publishSoon());
     this.resizeObserver.observe(container);
+
+    container.addEventListener("pointermove", this.onPointerMove);
+    container.addEventListener("pointerdown", this.onPointerDown, { capture: true });
+    container.addEventListener("pointerup", this.onPointerUp);
+    container.addEventListener("pointercancel", this.onPointerUp);
+    container.addEventListener("pointerleave", this.onPointerLeave);
   }
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    this.container.removeEventListener("pointermove", this.onPointerMove);
+    this.container.removeEventListener("pointerdown", this.onPointerDown, { capture: true });
+    this.container.removeEventListener("pointerup", this.onPointerUp);
+    this.container.removeEventListener("pointercancel", this.onPointerUp);
+    this.container.removeEventListener("pointerleave", this.onPointerLeave);
     this.resizeObserver.disconnect();
     this.chart.unsubscribeCrosshairMove(this.onCrosshairMove);
     this.chart.remove();
@@ -172,6 +204,7 @@ export class ChartController {
     for (const b of this.built) {
       b.spec = computeIndicator(b.cfg, this.data);
       b.spec.lines.forEach((line, li) => b.series[li].setData(this.data.map((c, i) => pointAt(line, c.time, i))));
+      b.zones?.setZones(b.spec.zones ?? []);
     }
     const n = this.data.length;
     if (n > 0) this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 160), to: n + 6 });
@@ -186,6 +219,34 @@ export class ChartController {
   setTrades(trades: Trade[]) {
     this.trades = trades;
     this.renderTrades();
+  }
+
+  /** Show (or with null, hide) the draggable SL/TP lines for editing a group of positions. */
+  setBulkLines(bulk: BulkLines | null) {
+    const wasActive = this.bulk !== null;
+    this.bulk = bulk;
+    for (const kind of ["sl", "tp"] as const) {
+      const price = bulk?.[kind] ?? null;
+      const line = this.bulkLines[kind];
+      if (price === null) {
+        if (line) this.candles.removePriceLine(line);
+        delete this.bulkLines[kind];
+        continue;
+      }
+      const opts = {
+        price,
+        color: kind === "sl" ? COLORS.down : COLORS.up,
+        lineWidth: 2 as const,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: kind === "sl" ? bulk!.slTitle : bulk!.tpTitle,
+      };
+      if (line) line.applyOptions(opts);
+      else this.bulkLines[kind] = this.candles.createPriceLine(opts);
+    }
+    if (!bulk) this.setHover(null);
+    // Individual SL/TP lines are hidden while editing the group, so only the draggable ones show.
+    if (wasActive !== (bulk !== null)) this.renderTrades();
   }
 
   /** Fold a live tick into the current candle (mid price). */
@@ -209,6 +270,7 @@ export class ChartController {
     for (const b of this.built) {
       b.spec = computeIndicator(b.cfg, this.data);
       b.spec.lines.forEach((line, li) => b.series[li].update(pointAt(line, bar.time, i)));
+      b.zones?.setZones(b.spec.zones ?? []);
     }
     if (this.hoverIndex === null) this.publish();
   }
@@ -233,7 +295,10 @@ export class ChartController {
   }
 
   private rebuildIndicators() {
-    for (const b of this.built) for (const s of b.series) this.chart.removeSeries(s);
+    for (const b of this.built) {
+      for (const s of b.series) this.chart.removeSeries(s);
+      if (b.zones) this.candles.detachPrimitive(b.zones);
+    }
     this.built = [];
     let nextPane = 1;
     for (const cfg of this.configs) {
@@ -275,7 +340,13 @@ export class ChartController {
           title: "",
         });
       }
-      this.built.push({ cfg, spec, series, paneIndex });
+      let zones: ZonesPrimitive | null = null;
+      if (spec.zones) {
+        zones = new ZonesPrimitive();
+        this.candles.attachPrimitive(zones);
+        zones.setZones(spec.zones);
+      }
+      this.built.push({ cfg, spec, series, paneIndex, zones });
     }
     const panes = this.chart.panes();
     for (let i = 1; i < panes.length; i++) panes[i].setHeight(LOWER_PANE_HEIGHT);
@@ -300,6 +371,7 @@ export class ChartController {
           title: `${side} ${formatLots(Math.abs(t.units) / this.inst.unitsPerLot)}`,
         }),
       );
+      if (this.bulk) continue;
       if (t.stopLoss !== undefined) {
         this.tradeLines.push(
           this.candles.createPriceLine({
@@ -326,6 +398,78 @@ export class ChartController {
       }
     }
   }
+
+  // ---------- dragging bulk SL/TP lines ----------
+
+  private localY(e: PointerEvent): number {
+    return e.clientY - this.container.getBoundingClientRect().top;
+  }
+
+  private lineNear(y: number): BulkLineKind | null {
+    if (!this.bulk) return null;
+    let best: BulkLineKind | null = null;
+    let bestDist = GRAB_PX + 1;
+    for (const kind of ["sl", "tp"] as const) {
+      const price = this.bulk[kind];
+      if (price === null) continue;
+      const coord = this.candles.priceToCoordinate(price);
+      if (coord === null) continue;
+      const d = Math.abs(coord - y);
+      if (d < bestDist) {
+        best = kind;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /** While a line is under the pointer, the chart must not pan or zoom, so the drag moves the line. */
+  private setHover(kind: BulkLineKind | null) {
+    if (kind === this.hoverLine) return;
+    this.hoverLine = kind;
+    this.container.style.cursor = kind ? "ns-resize" : "";
+    this.chart.applyOptions({ handleScroll: kind === null, handleScale: kind === null });
+  }
+
+  private roundPrice(p: number): number {
+    const decimals = this.inst.name === "XAU_USD" ? 2 : this.inst.precision;
+    return Number(p.toFixed(decimals));
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    const y = this.localY(e);
+    if (this.dragging) {
+      const raw = this.candles.coordinateToPrice(y);
+      if (raw === null || raw <= 0) return;
+      const price = this.roundPrice(raw);
+      this.bulkLines[this.dragging]?.applyOptions({ price });
+      this.onBulkDrag?.(this.dragging, price);
+      return;
+    }
+    this.setHover(this.lineNear(y));
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const kind = this.lineNear(this.localY(e));
+    if (!kind) return;
+    this.setHover(kind);
+    this.dragging = kind;
+    this.container.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    if (!this.dragging) return;
+    this.dragging = null;
+    if (this.container.hasPointerCapture(e.pointerId)) this.container.releasePointerCapture(e.pointerId);
+    this.setHover(this.lineNear(this.localY(e)));
+  };
+
+  private onPointerLeave = () => {
+    if (!this.dragging) this.setHover(null);
+  };
 
   private onCrosshairMove = (param: MouseEventParams<Time>) => {
     const n = this.data.length;
@@ -367,6 +511,7 @@ export class ChartController {
         const hist = b.spec.lines.find((l) => l.type === "hist");
         const hv = hist?.values[index];
         if (hist && hv !== undefined) values.push({ text: this.formatValue(b.spec, hv), color: hist.colorAt?.(hv) ?? hist.color });
+        if (b.spec.summary) values.push(...b.spec.summary);
       }
       return {
         id: cfg.id,

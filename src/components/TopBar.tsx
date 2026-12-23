@@ -52,9 +52,9 @@ export function TopBar({ config, account, totalPL, status, layoutControls }: Top
 
       <div className="flex-1" />
 
-      <ConnectionPill status={status} />
+      <ConnectionPill status={status} brokerLabel={config.broker === "mt5" ? "MT5" : "OANDA"} />
       {layoutControls}
-      <SettingsMenu accountId={config.accountId} />
+      <SettingsMenu config={config} />
     </header>
   );
 }
@@ -68,9 +68,9 @@ function Stat({ label, value, valueClass = "text-text" }: { label: string; value
   );
 }
 
-function ConnectionPill({ status }: { status: ConnectionStatus }) {
+function ConnectionPill({ status, brokerLabel }: { status: ConnectionStatus; brokerLabel: string }) {
   const map = {
-    live: { dot: "bg-buy", label: "Connected to OANDA" },
+    live: { dot: "bg-buy", label: `Connected to ${brokerLabel}` },
     connecting: { dot: "bg-practice animate-pulse", label: "Reconnecting…" },
     down: { dot: "bg-sell", label: "Connection lost · retrying" },
   } as const;
@@ -87,7 +87,7 @@ function ConnectionPill({ status }: { status: ConnectionStatus }) {
   );
 }
 
-function SettingsMenu({ accountId }: { accountId?: string }) {
+function SettingsMenu({ config }: { config: ConfigStatus }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -132,8 +132,10 @@ function SettingsMenu({ accountId }: { accountId?: string }) {
           className="absolute top-10 right-0 w-60 rounded-xl border border-white/10 bg-[#111214f0] p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-[24px]"
         >
           <div className="px-2.5 py-2">
-            <div className="text-xs text-faint">OANDA practice account</div>
-            <div className="num mt-0.5 truncate text-[13px] text-text">{accountId ?? "—"}</div>
+            <div className="text-xs text-faint">{config.broker === "mt5" ? "MT5 demo account" : "OANDA practice account"}</div>
+            <div className="num mt-0.5 truncate text-[13px] text-text">{config.accountId ?? "—"}</div>
+            {config.serverName && <div className="mt-0.5 truncate text-xs text-faint">{config.serverName}</div>}
+            {config.warning && <div className="mt-1.5 text-xs text-practice">{config.warning}</div>}
           </div>
           <div className="my-1 h-px bg-border" />
           <button

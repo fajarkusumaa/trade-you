@@ -153,6 +153,18 @@ Urutan di bawah adalah urutan pengerjaan yang disarankan.
 
 ## Catatan dan known issues
 
+- **SL/TP untuk semua posisi satu instrumen sudah di-code:** tombol "SL/TP all" di header chart, garis SL/TP yang
+  bisa ditarik, estimasi P/L total, Apply. Backend `PUT /api/trades/[id]/orders` (OANDA, MT5, mock) sudah ada dan
+  bisa dipakai juga untuk edit SL/TP per posisi (roadmap no. 2). Trailing stop dan popover per posisi belum.
+
+- **MT5 (via `bridge/mt5_bridge.py`) sudah dites dengan akun demo MetaQuotes-Demo:** harga live, candle,
+  order dengan SL/TP, close, history. Catatan MT5:
+  - Candle H4 dan D dibangun dari H1 supaya sejajar dengan UTC (MT5 memakai jam server broker, biasanya UTC+2/+3).
+    Offset dideteksi dari tick; saat market tutup set `MT5_SERVER_UTC_OFFSET`.
+  - Semua angka uang dianggap USD. Akun MT5 dengan mata uang lain (mis. IDR, cent account) belum didukung.
+  - Edit SL/TP (roadmap no. 2) perlu endpoint baru di bridge juga: `TRADE_ACTION_SLTP` dengan `position`, `sl`, `tp`.
+    MT5 tidak punya trailing stop di server; trailing harus dijalankan oleh bridge sendiri.
+
 - **Belum pernah dites dengan akun OANDA asli.** Semua tes dilakukan dalam mode mock. Hal pertama yang perlu
   dilakukan: jalankan `npm run dev`, masukkan token practice, lalu cek connect, harga live, kirim order, dan close.
 - Link "How to get a token" di layar setup ditulis dari ingatan dan belum dicek.

@@ -1,5 +1,6 @@
 "use client";
 
+import { Mt5SetupScreen } from "@/components/Mt5SetupScreen";
 import { SetupScreen } from "@/components/SetupScreen";
 import { Terminal } from "@/components/Terminal";
 import { APP_BACKGROUND } from "@/components/ui";
@@ -31,6 +32,12 @@ export default function Home() {
     );
   }
 
-  if (!config.configured) return <SetupScreen onConnected={reload} />;
+  if (!config.configured) {
+    return config.broker === "mt5" ? (
+      <Mt5SetupScreen config={config} onRetry={reload} />
+    ) : (
+      <SetupScreen onConnected={reload} />
+    );
+  }
   return <Terminal config={config} />;
 }

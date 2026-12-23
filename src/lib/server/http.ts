@@ -1,6 +1,6 @@
 import "server-only";
 import { getCredentials, type OandaCredentials } from "./credentials";
-import { OandaError } from "./oanda";
+import { BrokerError } from "./errors";
 
 export const NO_STORE = { "Cache-Control": "no-store" } as const;
 
@@ -21,8 +21,8 @@ export async function requireCredentials(): Promise<OandaCredentials | Response>
 /** Maps thrown errors to `{ error }` responses. `okFalse` adds `ok: false` for union-typed results. */
 export function errorResponse(e: unknown, okFalse = false): Response {
   const extra = okFalse ? { ok: false } : {};
-  if (e instanceof OandaError) {
-    const status = e.status === 401 ? 401 : e.status === 404 ? 404 : 502;
+  if (e instanceof BrokerError) {
+    const status = [400, 401, 403, 404, 501, 503].includes(e.status) ? e.status : 502;
     return jsonError(e.message, status, extra);
   }
   console.error("[api] unexpected error:", e instanceof Error ? e.message : "unknown");

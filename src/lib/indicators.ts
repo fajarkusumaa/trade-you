@@ -187,3 +187,64 @@ export function atr(candles: readonly Candle[], period: number): Series {
   }
   return out;
 }
+
+/** Weighted moving average of closes: the newest close has weight `period`, the oldest weight 1. */
+export function wma(candles: readonly Candle[], period: number): Series {
+  const out: Series = new Array(candles.length).fill(undefined);
+  if (period < 1) return out;
+  const denom = (period * (period + 1)) / 2;
+  for (let i = period - 1; i < candles.length; i++) {
+    let sum = 0;
+    for (let j = 0; j < period; j++) sum += candles[i - j].close * (period - j);
+    out[i] = sum / denom;
+  }
+  return out;
+}
+
+export interface FairValueGap {
+  bullish: boolean;
+  /** Index of the first candle of the three-candle pattern; the zone is drawn from here. */
+  startIndex: number;
+  /** Upper and lower price of the part of the gap that price has not traded back into yet. */
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Open (not yet fully filled) fair value gaps, oldest first, at most `maxCount`.
+ *
+ * Bullish FVG: candle 3's low is above candle 1's high, leaving the gap [high1, low3].
+ * Bearish FVG: candle 3's high is below candle 1's low, leaving the gap [high3, low1].
+ * Later candles that trade into a gap shrink it; a gap is dropped once it is completely filled.
+ * `minAtr` hides gaps smaller than that multiple of ATR(14) at the time they formed (0 = show all).
+ */
+export function fairValueGaps(candles: readonly Candle[], maxCount: number, minAtr = 0): FairValueGap[] {
+  const vol = minAtr > 0 ? atr(candles, 14) : [];
+  let open: FairValueGap[] = [];
+  for (let i = 2; i < candles.length; i++) {
+    const c = candles[i];
+    // Fill existing gaps with this candle first; a gap's own third candle can never fill it.
+    open = open.filter((g) => {
+      if (g.bullish) {
+        if (c.low <= g.bottom) return false;
+        if (c.low < g.top) g.top = c.low;
+      } else {
+        if (c.high >= g.top) return false;
+        if (c.high > g.bottom) g.bottom = c.high;
+      }
+      return true;
+    });
+
+    const first = candles[i - 2];
+    let gap: FairValueGap | null = null;
+    if (c.low > first.high) gap = { bullish: true, startIndex: i - 2, top: c.low, bottom: first.high };
+    else if (c.high < first.low) gap = { bullish: false, startIndex: i - 2, top: first.low, bottom: c.high };
+    if (!gap) continue;
+    if (minAtr > 0) {
+      const a = vol[i];
+      if (a === undefined || gap.top - gap.bottom < minAtr * a) continue;
+    }
+    open.push(gap);
+  }
+  return open.slice(-Math.max(0, maxCount));
+}

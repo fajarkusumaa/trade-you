@@ -1,13 +1,44 @@
 import { connection, type NextRequest } from "next/server";
 import type { ConfigSaveResult, ConfigStatus } from "@/lib/types";
-import { getCredentials, isMockMode, saveCredentials } from "@/lib/server/credentials";
+import { brokerKind } from "@/lib/server/broker";
+import { getCredentials, saveCredentials } from "@/lib/server/credentials";
+import { mt5Health } from "@/lib/server/mt5";
 import { getAccountSummary, OandaError } from "@/lib/server/oanda";
 import { json } from "@/lib/server/http";
 
 export async function GET() {
   await connection();
-  if (isMockMode()) {
-    return json<ConfigStatus>({ configured: true, environment: "practice", accountId: "101-001-0000000-001", mock: true });
+  const kind = brokerKind();
+  if (kind === "mock") {
+    return json<ConfigStatus>({
+      configured: true,
+      environment: "practice",
+      accountId: "101-001-0000000-001",
+      mock: true,
+      broker: "oanda",
+    });
+  }
+  if (kind === "mt5") {
+    const h = await mt5Health();
+    const base = { environment: "practice", mock: false, broker: "mt5" } as const;
+    if (!h.ok) return json<ConfigStatus>({ ...base, configured: false, error: h.error ?? "MT5 is not available" });
+    const serverName = [h.company, h.server].filter(Boolean).join(" · ");
+    if (!h.demo && process.env.MT5_ALLOW_REAL !== "1") {
+      return json<ConfigStatus>({
+        ...base,
+        configured: false,
+        accountId: h.login,
+        serverName,
+        error: "MT5 is logged in to a real-money account. Log in to a demo account instead.",
+      });
+    }
+    return json<ConfigStatus>({
+      ...base,
+      configured: true,
+      accountId: h.login,
+      serverName,
+      ...(h.warning ? { warning: h.warning } : {}),
+    });
   }
   const creds = await getCredentials();
   return json<ConfigStatus>({
@@ -15,6 +46,7 @@ export async function GET() {
     environment: "practice",
     ...(creds ? { accountId: creds.accountId } : {}),
     mock: false,
+    broker: "oanda",
   });
 }
 
@@ -22,6 +54,11 @@ const fail = (error: string, httpStatus: number, status?: number) =>
   json<ConfigSaveResult & { error: string }>({ ok: false, error, ...(status ? { status } : {}) }, httpStatus);
 
 export async function POST(request: NextRequest) {
+  const kind = brokerKind();
+  // Mock mode never contacts OANDA and never overwrites real credentials.
+  if (kind === "mock") return json<ConfigSaveResult>({ ok: true });
+  if (kind === "mt5") return fail("MT5 uses the account logged in to the terminal; there is nothing to save", 400);
+
   let body: unknown;
   try {
     body = await request.json();
@@ -32,9 +69,6 @@ export async function POST(request: NextRequest) {
   if (typeof token !== "string" || !token.trim()) return fail("API token is required", 400);
   if (typeof accountId !== "string" || !accountId.trim()) return fail("Account ID is required", 400);
   if (!/^[\w-]+$/.test(accountId.trim())) return fail("Account ID has an invalid format", 400);
-
-  // Mock mode never contacts OANDA and never overwrites real credentials.
-  if (isMockMode()) return json<ConfigSaveResult>({ ok: true });
 
   const creds = { token: token.trim(), accountId: accountId.trim() };
   try {

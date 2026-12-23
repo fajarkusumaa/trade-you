@@ -2,7 +2,8 @@
 
 import { useRef, useState, type KeyboardEvent } from "react";
 import { INSTRUMENTS, formatPercent, formatPrice } from "@/lib/instruments";
-import type { InstrumentMetaResponse, InstrumentName } from "@/lib/types";
+import type { CalendarResponse, InstrumentMetaResponse, InstrumentName } from "@/lib/types";
+import { BiasBadge, biasTitle } from "./Calendar";
 import type { TickMap } from "@/hooks/usePrices";
 import { SearchIcon } from "./icons";
 import { GLASS } from "./ui";
@@ -12,9 +13,11 @@ interface WatchlistProps {
   onSelect: (name: InstrumentName) => void;
   ticks: TickMap;
   meta: InstrumentMetaResponse | null;
+  /** News lean per instrument (MT5 economic calendar); null hides the badges. */
+  calendar?: CalendarResponse | null;
 }
 
-export function Watchlist({ selected, onSelect, ticks, meta }: WatchlistProps) {
+export function Watchlist({ selected, onSelect, ticks, meta, calendar }: WatchlistProps) {
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -81,8 +84,16 @@ export function Watchlist({ selected, onSelect, ticks, meta }: WatchlistProps) {
               >
                 {isSel && <span className="absolute top-3 left-0 h-6 w-[3px] rounded-sm bg-accent" aria-hidden="true" />}
                 <span className="flex flex-col gap-0.5">
-                  <span className={`text-[13px] leading-4 text-text ${isSel ? "font-semibold" : "font-medium"}`}>
-                    {inst.display}
+                  <span className="flex items-center gap-1.5">
+                    <span className={`text-[13px] leading-4 text-text ${isSel ? "font-semibold" : "font-medium"}`}>
+                      {inst.display}
+                    </span>
+                    {calendar && (
+                      <BiasBadge
+                        bias={calendar.bias[inst.name]}
+                        title={biasTitle(inst.name, calendar.bias[inst.name], calendar.events)}
+                      />
+                    )}
                   </span>
                   <span className="text-[11px] leading-[13px] text-faint">{inst.nickname}</span>
                 </span>

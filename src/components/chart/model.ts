@@ -1,7 +1,7 @@
 // Chart constants, indicator metadata and persisted preferences.
 
 import type { Candle, Granularity, IndicatorConfig, IndicatorKind } from "@/lib/types";
-import { atr, bollinger, ema, macd, rsi, sma, stochastic, type Series } from "@/lib/indicators";
+import { atr, bollinger, ema, fairValueGaps, macd, rsi, sma, stochastic, wma, type Series } from "@/lib/indicators";
 
 export const COLORS = {
   bg: "#0E1014",
@@ -62,6 +62,15 @@ const period = (label = "Period", min = 1, max = 500): ParamMeta => ({ label, mi
 export const KIND_META: Record<IndicatorKind, KindMeta> = {
   SMA: { name: "SMA", short: "SMA", lower: false, defaults: [20], color: "#2EC4B6", params: [period()] },
   EMA: { name: "EMA", short: "EMA", lower: false, defaults: [20], color: COLORS.amber, params: [period()] },
+  WMA: { name: "WMA", short: "WMA", lower: false, defaults: [20], color: "#FF7AB6", params: [period()] },
+  FVG: {
+    name: "Fair Value Gap",
+    short: "FVG",
+    lower: false,
+    defaults: [10, 0],
+    color: COLORS.up,
+    params: [period("Max zones shown", 1, 50), { label: "Min size (× ATR 14)", min: 0, max: 5, step: 0.1 }],
+  },
   BB: {
     name: "Bollinger Bands",
     short: "BB",
@@ -90,7 +99,7 @@ export const KIND_META: Record<IndicatorKind, KindMeta> = {
   ATR: { name: "ATR", short: "ATR", lower: true, defaults: [14], color: "#F07B3F", params: [period("Period", 1, 200)] },
 };
 
-export const KIND_ORDER: IndicatorKind[] = ["SMA", "EMA", "BB", "RSI", "MACD", "STOCH", "ATR"];
+export const KIND_ORDER: IndicatorKind[] = ["SMA", "EMA", "WMA", "BB", "FVG", "RSI", "MACD", "STOCH", "ATR"];
 
 const PALETTE = [COLORS.amber, COLORS.accent, "#2EC4B6", "#C084FC", "#F07B3F", "#E6E8EC", "#FF7AB6"];
 
@@ -148,8 +157,22 @@ export interface Guide {
   dashed: boolean;
 }
 
+/** A shaded price zone drawn on the price pane, from candle `from` to candle `to` (null = right edge). */
+export interface Zone {
+  from: number;
+  to: number | null;
+  top: number;
+  bottom: number;
+  fill: string;
+  border: string;
+}
+
 export interface IndicatorSpec {
   lines: LineSpec[];
+  /** Shaded zones (FVG); price pane only. */
+  zones?: Zone[];
+  /** Legend text when the indicator has no lines to read values from. */
+  summary?: { text: string; color: string }[];
   guides: Guide[];
   format: ValueFormat;
   /** Fixed 0–100 scale for oscillators. */
@@ -170,6 +193,31 @@ export function computeIndicator(cfg: IndicatorConfig, candles: readonly Candle[
       return { lines: [line("v", ema(candles, p[0]))], guides: [], format: "price", bounded: false };
     case "SMA":
       return { lines: [line("v", sma(candles, p[0]))], guides: [], format: "price", bounded: false };
+    case "WMA":
+      return { lines: [line("v", wma(candles, p[0]))], guides: [], format: "price", bounded: false };
+    case "FVG": {
+      const gaps = fairValueGaps(candles, p[0], p[1]);
+      const zones: Zone[] = gaps.map((g) => ({
+        from: g.startIndex,
+        to: null,
+        top: g.top,
+        bottom: g.bottom,
+        fill: g.bullish ? "rgba(31, 169, 113, 0.16)" : "rgba(224, 72, 78, 0.16)",
+        border: g.bullish ? "rgba(31, 169, 113, 0.45)" : "rgba(224, 72, 78, 0.45)",
+      }));
+      const bull = gaps.filter((g) => g.bullish).length;
+      return {
+        lines: [],
+        zones,
+        summary: [
+          { text: `${bull} bull`, color: COLORS.up },
+          { text: `${gaps.length - bull} bear`, color: COLORS.down },
+        ],
+        guides: [],
+        format: "price",
+        bounded: false,
+      };
+    }
     case "BB": {
       const bb = bollinger(candles, p[0], p[1]);
       return {

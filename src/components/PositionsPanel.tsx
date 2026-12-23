@@ -2,13 +2,14 @@
 
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { formatLots, formatPrice, formatUSD, getInstrument } from "@/lib/instruments";
-import type { AccountSummary, ClosedTrade, InstrumentName, Trade } from "@/lib/types";
+import type { AccountSummary, CalendarResponse, ClosedTrade, InstrumentName, Trade } from "@/lib/types";
+import { CalendarTable } from "./Calendar";
 import { BulkActions } from "./BulkActions";
 import type { TickMap } from "@/hooks/usePrices";
 import { XIcon } from "./icons";
 import { GLASS, currentExitPrice, liveTradePL, plColor, sideLabel, unitsToLots } from "./ui";
 
-export type BottomTab = "positions" | "orders" | "history";
+export type BottomTab = "positions" | "orders" | "history" | "calendar";
 
 interface PositionsPanelProps {
   tab: BottomTab;
@@ -22,12 +23,15 @@ interface PositionsPanelProps {
   onClose: (trade: Trade) => Promise<string | null>;
   onCloseMany: (trades: Trade[], label: string) => Promise<void>;
   symbol: InstrumentName; // instrument on the chart, for "Close all <symbol>"
+  /** Economic calendar; the tab is hidden when the broker has none. */
+  calendar: { data: CalendarResponse | null; error: string | null; unavailable: boolean };
 }
 
 const TABS: { id: BottomTab; label: (n: number) => string }[] = [
   { id: "positions", label: (n) => `Positions (${n})` },
   { id: "orders", label: () => "Orders" },
   { id: "history", label: () => "History" },
+  { id: "calendar", label: () => "Calendar" },
 ];
 
 export function PositionsPanel({
@@ -41,12 +45,14 @@ export function PositionsPanel({
   onClose,
   onCloseMany,
   symbol,
+  calendar,
 }: PositionsPanelProps) {
   const count = trades?.length ?? 0;
+  const tabs = calendar.unavailable ? TABS.filter((t) => t.id !== "calendar") : TABS;
 
   const onTabKey = (e: ReactKeyboardEvent, i: number) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
     onTab(next.id);
     document.getElementById(`tab-${next.id}`)?.focus();
   };
@@ -55,7 +61,7 @@ export function PositionsPanel({
     <section aria-label="Positions and history" className={`flex h-full flex-col border-t ${GLASS}`}>
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-border pr-6">
       <div role="tablist" aria-label="Account activity" className="flex h-11 items-end gap-6 px-6">
-        {TABS.map((t, i) => {
+        {tabs.map((t, i) => {
           const active = t.id === tab;
           return (
             <button
@@ -86,6 +92,7 @@ export function PositionsPanel({
         {tab === "positions" && <PositionsTable trades={trades} ticks={ticks} onClose={onClose} />}
         {tab === "orders" && <Empty>No pending orders — v1 only places market orders</Empty>}
         {tab === "history" && <HistoryTable {...history} />}
+        {tab === "calendar" && <CalendarTable data={calendar.data} error={calendar.error} symbol={symbol} />}
       </div>
 
       {tab === "positions" && (

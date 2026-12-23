@@ -7,25 +7,28 @@ import type {
   Granularity,
   InstrumentMetaResponse,
   InstrumentName,
+  ModifyResult,
+  ModifyTradeRequest,
   OrderRequest,
   OrderResult,
   Tick,
   Trade,
 } from "@/lib/types";
 import { getInstrument, INSTRUMENT_NAMES, isInstrumentName } from "@/lib/instruments";
+import type { Broker } from "./broker";
 import type { OandaCredentials } from "./credentials";
+import { BrokerError } from "./errors";
+import { HEARTBEAT, tickEvent } from "./sse";
 
 export const OANDA_REST_BASE = "https://api-fxpractice.oanda.com";
 export const OANDA_STREAM_BASE = "https://stream-fxpractice.oanda.com";
 
 const REST_TIMEOUT_MS = 15_000;
 
-export class OandaError extends Error {
-  status: number;
+export class OandaError extends BrokerError {
   constructor(message: string, status: number) {
-    super(message);
+    super(message, status);
     this.name = "OandaError";
-    this.status = status;
   }
 }
 
@@ -431,6 +434,55 @@ export async function closeTrade(creds: OandaCredentials, tradeId: string): Prom
   return { ok: false, error: body.errorMessage ?? "Could not close the trade" };
 }
 
+interface RawModifyResponse {
+  stopLossOrderRejectTransaction?: { rejectReason?: string };
+  takeProfitOrderRejectTransaction?: { rejectReason?: string };
+  stopLossOrderCancelRejectTransaction?: { rejectReason?: string };
+  takeProfitOrderCancelRejectTransaction?: { rejectReason?: string };
+  errorMessage?: string;
+  errorCode?: string;
+}
+
+/** PUT .../trades/{id}/orders: omitted fields stay, null cancels the existing order. */
+export async function modifyTrade(
+  creds: OandaCredentials,
+  instrument: InstrumentName | null,
+  tradeId: string,
+  req: ModifyTradeRequest,
+): Promise<ModifyResult> {
+  const price = (p: number) => (instrument ? formatOandaPrice(instrument, p) : String(p));
+  const body: Record<string, unknown> = {};
+  if (req.stopLoss !== undefined) {
+    body.stopLoss = req.stopLoss === null ? null : { price: price(req.stopLoss), timeInForce: "GTC" };
+  }
+  if (req.takeProfit !== undefined) {
+    body.takeProfit = req.takeProfit === null ? null : { price: price(req.takeProfit), timeInForce: "GTC" };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${OANDA_REST_BASE}${acct(creds)}/trades/${encodeURIComponent(tradeId)}/orders`, {
+      method: "PUT",
+      headers: authHeaders(creds),
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(REST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new OandaError("OANDA is unreachable", 502);
+  }
+  const out = (await readJson(res)) as RawModifyResponse;
+  if (res.status === 401) throw new OandaError("Invalid or expired token (401)", 401);
+  if (res.ok) return { ok: true };
+  const reject =
+    out.stopLossOrderRejectTransaction ??
+    out.takeProfitOrderRejectTransaction ??
+    out.stopLossOrderCancelRejectTransaction ??
+    out.takeProfitOrderCancelRejectTransaction;
+  if (reject) return { ok: false, error: reasonText(reject.rejectReason) };
+  if (res.status === 404) return { ok: false, error: "Trade not found" };
+  return { ok: false, error: out.errorMessage ?? reasonText(out.errorCode) };
+}
+
 /** Opens the upstream pricing stream. Caller owns the returned body; abort via `signal`. */
 export async function openPriceStream(
   creds: OandaCredentials,
@@ -443,4 +495,89 @@ export async function openPriceStream(
   );
   if (!res.ok || !res.body) throw errorFor(res.status, await readJson(res));
   return res.body;
+}
+
+/** Re-encodes OANDA's newline-delimited JSON price stream as SSE. */
+async function oandaSse(
+  creds: OandaCredentials,
+  instruments: InstrumentName[],
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const upstreamAbort = new AbortController();
+  const onClientAbort = () => upstreamAbort.abort();
+  signal.addEventListener("abort", onClientAbort, { once: true });
+
+  let upstream: ReadableStream<Uint8Array>;
+  try {
+    upstream = await openPriceStream(creds, instruments, upstreamAbort.signal);
+  } catch (e) {
+    signal.removeEventListener("abort", onClientAbort);
+    throw e;
+  }
+
+  const reader = upstream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(HEARTBEAT);
+    },
+    async pull(controller) {
+      try {
+        // Read until at least one event is produced so pull() resolves with data.
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            controller.close();
+            return;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          let emitted = false;
+          for (const line of lines) {
+            const parsed = parseStreamLine(line);
+            if (parsed === "heartbeat") controller.enqueue(HEARTBEAT);
+            else if (parsed) controller.enqueue(tickEvent(parsed));
+            else continue;
+            emitted = true;
+          }
+          if (emitted) return;
+        }
+      } catch {
+        // Upstream aborted or failed; ending the stream lets EventSource reconnect.
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      }
+    },
+    cancel() {
+      upstreamAbort.abort();
+      signal.removeEventListener("abort", onClientAbort);
+    },
+  });
+}
+
+export function oandaBroker(creds: OandaCredentials): Broker {
+  return {
+    getAccount: async () => {
+      const [account, trades] = await Promise.all([getAccountSummary(creds), getOpenTrades(creds)]);
+      return { account, trades };
+    },
+    getCandles: (instrument, granularity, count) => getCandles(creds, instrument, granularity, count),
+    getClosedTrades: () => getClosedTrades(creds),
+    getInstrumentMeta: () => getInstrumentMeta(creds),
+    placeMarketOrder: (req) => placeMarketOrder(creds, req),
+    closeTrade: (id) => closeTrade(creds, id),
+    modifyTrade: async (id, req) => {
+      // Prices must be sent with the instrument's precision, so look the trade up first.
+      const trade = (await getOpenTrades(creds)).find((t) => t.id === id);
+      if (!trade) return { ok: false, error: "Trade not found" };
+      return modifyTrade(creds, trade.instrument, id, req);
+    },
+    streamTicks: (instruments, signal) => oandaSse(creds, instruments, signal),
+  };
 }

@@ -7,7 +7,7 @@ const jetbrainsMono = JetBrains_Mono({ variable: "--font-jetbrains-mono", subset
 
 export const metadata: Metadata = {
   title: "Trade You",
-  description: "A calm trading terminal for practicing forex and gold on an OANDA practice account.",
+  description: "A calm trading terminal for practicing forex and gold on a practice account (OANDA or MetaTrader 5 demo).",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

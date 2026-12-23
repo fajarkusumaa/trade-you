@@ -13,7 +13,9 @@ Some frames still contain Indonesian copy; translate it to English in code.
 
 ## API routes (owner: backend agent)
 
-All JSON. Errors: non-2xx with `{ error: string }`. Credentials come from `.data/oanda.json`
+All JSON. Errors: non-2xx with `{ error: string }`. Routes call the broker from `getBroker()` in
+`src/lib/server/broker.ts`: mock (`TRADEYOU_MOCK=1`), `mt5` (`TRADEYOU_BROKER=mt5`, via `bridge/mt5_bridge.py`,
+which answers in these same shapes; `/api/config` POST is not used) or OANDA (default). Credentials come from `.data/oanda.json`
 (`{ token, accountId }`, gitignored) or env `OANDA_API_TOKEN` / `OANDA_ACCOUNT_ID`. Practice environment only:
 REST `https://api-fxpractice.oanda.com`, stream `https://stream-fxpractice.oanda.com`.
 Mock mode: when env `TRADEYOU_MOCK=1`, every route serves synthetic but realistic data (random-walk prices around
@@ -29,6 +31,7 @@ the design's sample values, in-memory account/trades/orders) so the UI can be de
 | `/api/account` | GET | — | `AccountResponse` (summary + open trades with SL/TP prices) |
 | `/api/orders` | POST | `OrderRequest` | `OrderResult` (market order, FOK; rejected/cancelled → ok:false with readable reason) |
 | `/api/trades/[id]/close` | POST | — | `CloseResult` |
+| `/api/trades/[id]/orders` | PUT | `ModifyTradeRequest` (`stopLoss`/`takeProfit`: number = set, `null` = remove, omitted = keep) | `ModifyResult` |
 | `/api/history` | GET | — | `ClosedTrade[]` (last 50 closed trades, newest first) |
 
 ## Client modules

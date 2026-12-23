@@ -11,9 +11,10 @@ import {
   getInstrument,
   isInstrumentName,
 } from "@/lib/instruments";
-import type { CloseResult, ConfigStatus, InstrumentName, Trade } from "@/lib/types";
-import { errorMessage, postJSON } from "@/hooks/api";
+import type { CloseResult, ConfigStatus, InstrumentName, ModifyResult, Trade } from "@/lib/types";
+import { errorMessage, postJSON, putJSON } from "@/hooks/api";
 import { useAccount } from "@/hooks/useAccount";
+import { useCalendar } from "@/hooks/useCalendar";
 import { useHistory } from "@/hooks/useHistory";
 import { useInstrumentMeta } from "@/hooks/useInstrumentMeta";
 import { usePrices } from "@/hooks/usePrices";
@@ -60,6 +61,7 @@ export function Terminal({ config }: { config: ConfigStatus }) {
   const { data: accountData, refresh: refreshAccount } = useAccount();
   const meta = useInstrumentMeta();
   const history = useHistory();
+  const calendar = useCalendar();
   const { load: loadHistory } = history;
 
   const account = accountData?.account ?? null;
@@ -198,6 +200,37 @@ export function Terminal({ config }: { config: ConfigStatus }) {
     [push, refreshAccount, changeTab, history.data, loadHistory],
   );
 
+  const applySltp = useCallback(
+    async (list: Trade[], sl: number | null, tp: number | null) => {
+      const results = await Promise.allSettled(
+        list.map((t) =>
+          putJSON<ModifyResult>(`/api/trades/${encodeURIComponent(t.id)}/orders`, { stopLoss: sl, takeProfit: tp }),
+        ),
+      );
+      const errors = results
+        .map((r) => (r.status === "rejected" ? errorMessage(r.reason) : r.value.ok ? null : r.value.error))
+        .filter((e): e is string => e !== null);
+      const done = list.length - errors.length;
+      const inst = list[0] ? getInstrument(list[0].instrument) : null;
+      const level = (label: string, v: number | null) =>
+        `${label} ${v === null || !inst ? "removed" : formatPrice(inst, v)}`;
+      const detail = `${level("SL", sl)} · ${level("TP", tp)}`;
+      if (errors.length === 0) {
+        push({
+          kind: "success",
+          title: `Updated ${done} position${done === 1 ? "" : "s"}`,
+          detail,
+          meta: inst?.display ?? "",
+        });
+      } else {
+        push({ kind: "error", title: `Updated ${done} of ${list.length} positions`, detail: errors[0], meta: detail });
+      }
+      await refreshAccount();
+      return errors.length === 0;
+    },
+    [push, refreshAccount],
+  );
+
   const { layout, toggle: togglePanel, setBottomHeight } = useLayout();
   const [quickOn, setQuickOn] = useState<boolean>(readQuickOn);
   const toggleQuick = () =>
@@ -222,7 +255,7 @@ export function Terminal({ config }: { config: ConfigStatus }) {
         layoutControls={<LayoutToggles layout={layout} onToggle={togglePanel} />}
       />
       <div className="flex min-h-0 flex-1">
-        {layout.left && <Watchlist selected={selected} onSelect={select} ticks={ticks} meta={meta} />}
+        {layout.left && <Watchlist selected={selected} onSelect={select} ticks={ticks} meta={meta} calendar={calendar.data} />}
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1">
             <ChartPanel
@@ -230,6 +263,7 @@ export function Terminal({ config }: { config: ConfigStatus }) {
               tick={tick ?? null}
               prevDailyClose={meta?.[selected]?.prevDailyClose ?? null}
               trades={selectedTrades}
+              onApplySltp={applySltp}
               overlay={
                 quickOn ? (
                   <QuickTrade
@@ -275,6 +309,7 @@ export function Terminal({ config }: { config: ConfigStatus }) {
                 onClose={closeTrade}
                 onCloseMany={closeMany}
                 symbol={selected}
+                calendar={calendar}
               />
             </div>
           )}

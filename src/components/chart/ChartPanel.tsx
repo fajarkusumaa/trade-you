@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Granularity, IndicatorConfig, InstrumentName, Tick, Trade } from "@/lib/types";
-import { getInstrument } from "@/lib/instruments";
+import { formatUSD, getInstrument } from "@/lib/instruments";
+import { BulkSltpBar, groupPLAt, initialEdit, sideOf, type BulkEdit } from "./BulkSltpBar";
 import ChartHeader from "./ChartHeader";
 import IndicatorMenu from "./IndicatorMenu";
 import Legend from "./Legend";
@@ -19,9 +20,19 @@ export interface ChartPanelProps {
   trades: Trade[]; // open trades of this instrument (entry/SL/TP lines)
   overlay?: ReactNode; // shown at the chart's top-left, above the legend (one-click trading)
   headerActions?: ReactNode; // extra controls at the end of the chart header
+  /** Set (number), remove (null) SL/TP on the given trades. Resolves true when every trade was updated. */
+  onApplySltp?: (trades: Trade[], sl: number | null, tp: number | null) => Promise<boolean>;
 }
 
-export default function ChartPanel({ instrument, tick, prevDailyClose, trades, overlay, headerActions }: ChartPanelProps) {
+export default function ChartPanel({
+  instrument,
+  tick,
+  prevDailyClose,
+  trades,
+  overlay,
+  headerActions,
+  onApplySltp,
+}: ChartPanelProps) {
   const inst = getInstrument(instrument);
   const [prefs, setPrefs] = useState<ChartPrefs>(loadPrefs);
   const { timeframe, indicators } = prefs;
@@ -66,6 +77,55 @@ export default function ChartPanel({ instrument, tick, prevDailyClose, trades, o
     if (tick) controllerRef.current?.applyTick(tick);
   }, [tick]);
 
+  // ---------- SL/TP for all positions of this instrument ----------
+  const [bulk, setBulk] = useState<BulkEdit | null>(null);
+  const [bulkFor, setBulkFor] = useState(instrument);
+  const [applying, setApplying] = useState(false);
+  const liveTick = tick && tick.instrument === instrument ? tick : null;
+  const bulkGroup = bulk ? trades.filter((t) => sideOf(t) === bulk.side) : [];
+
+  // Leave edit mode when the instrument changes or the group's positions are all closed.
+  if (bulk && (bulkFor !== instrument || bulkGroup.length === 0)) setBulk(null);
+  if (bulkFor !== instrument) setBulkFor(instrument);
+
+  const startBulk = () => {
+    const buyUnits = trades.filter((t) => t.units > 0).reduce((s, t) => s + t.units, 0);
+    const sellUnits = trades.filter((t) => t.units < 0).reduce((s, t) => s - t.units, 0);
+    setBulk(initialEdit(inst, trades, buyUnits >= sellUnits ? "buy" : "sell", liveTick));
+  };
+
+  useEffect(() => {
+    const c = controllerRef.current;
+    if (!c) return;
+    if (!bulk) {
+      c.setBulkLines(null);
+      return;
+    }
+    const group = trades.filter((t) => sideOf(t) === bulk.side);
+    const title = (label: string, level: number | null) =>
+      level === null ? "" : `${label} ${formatUSD(groupPLAt(inst, group, level), { sign: true })}`;
+    c.setBulkLines({ sl: bulk.sl, tp: bulk.tp, slTitle: title("SL", bulk.sl), tpTitle: title("TP", bulk.tp) });
+  }, [bulk, trades, inst]);
+
+  useEffect(() => {
+    const c = controllerRef.current;
+    if (!c) return;
+    c.onBulkDrag = (kind, price) => setBulk((b) => (b ? { ...b, [kind]: price } : b));
+    return () => {
+      c.onBulkDrag = null;
+    };
+  }, []);
+
+  const applyBulk = async () => {
+    if (!bulk || !onApplySltp || applying) return;
+    setApplying(true);
+    try {
+      if (await onApplySltp(bulkGroup, bulk.sl, bulk.tp)) setBulk(null);
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const setTimeframe = (g: Granularity) => setPrefs((p) => ({ ...p, timeframe: g }));
   const setIndicators = (next: IndicatorConfig[]) => setPrefs((p) => ({ ...p, indicators: next }));
   const toggle = (id: string) =>
@@ -80,6 +140,19 @@ export default function ChartPanel({ instrument, tick, prevDailyClose, trades, o
       <ChartHeader inst={inst} price={price} prevDailyClose={prevDailyClose}>
         <TimeframeControl value={timeframe} onChange={setTimeframe} />
         <IndicatorMenu indicators={indicators} onChange={setIndicators} />
+        {onApplySltp && trades.length > 0 && (
+          <button
+            type="button"
+            onClick={() => (bulk ? setBulk(null) : startBulk())}
+            aria-pressed={bulk !== null}
+            title={`Set one SL/TP for all open ${inst.display} positions`}
+            className={`h-[34px] shrink-0 rounded-control border px-3 text-[13px] font-medium transition-colors ${
+              bulk ? "border-accent/40 bg-accent/10 text-accent" : "border-transparent bg-surface-2 text-text hover:bg-border"
+            }`}
+          >
+            SL/TP all
+          </button>
+        )}
         {headerActions}
       </ChartHeader>
 
@@ -90,6 +163,21 @@ export default function ChartPanel({ instrument, tick, prevDailyClose, trades, o
           <Legend items={legend} onToggle={toggle} onRemove={remove} part="main" />
         </div>
         <Legend items={legend} onToggle={toggle} onRemove={remove} part="panes" />
+
+        {bulk && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+            <BulkSltpBar
+              inst={inst}
+              trades={trades}
+              tick={liveTick}
+              edit={bulk}
+              onChange={setBulk}
+              onCancel={() => setBulk(null)}
+              onApply={() => void applyBulk()}
+              busy={applying}
+            />
+          </div>
+        )}
 
         {loading && !error && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center" role="status">

@@ -1,18 +1,23 @@
 import "server-only";
 import type {
   AccountResponse,
+  CalendarEvent,
   Candle,
   ClosedTrade,
   CloseResult,
   Granularity,
   InstrumentMetaResponse,
   InstrumentName,
+  ModifyResult,
+  ModifyTradeRequest,
   OrderRequest,
   OrderResult,
   Tick,
   Trade,
 } from "@/lib/types";
 import { getInstrument, INSTRUMENT_NAMES, marginUSD, plUSD, pointSize } from "@/lib/instruments";
+import type { Broker } from "./broker";
+import { HEARTBEAT, tickEvent } from "./sse";
 
 // Synthetic provider for TRADEYOU_MOCK=1. State lives on globalThis so dev hot reload keeps it.
 
@@ -375,3 +380,123 @@ export function mockCloseTrade(id: string): CloseResult {
   const realizedPL = closeInternal(tr, price, nowSec());
   return { ok: true, price, realizedPL };
 }
+
+export function mockModifyTrade(id: string, req: ModifyTradeRequest): ModifyResult {
+  const tr = state().trades.find((t) => t.id === id);
+  if (!tr) return { ok: false, error: "Trade not found" };
+  const q = quote(tr.instrument);
+  const long = tr.units > 0;
+  const exit = long ? q.bid : q.ask;
+  if (req.stopLoss != null && (long ? req.stopLoss >= exit : req.stopLoss <= exit)) {
+    return { ok: false, error: "Stop loss is on the wrong side of the current price" };
+  }
+  if (req.takeProfit != null && (long ? req.takeProfit <= exit : req.takeProfit >= exit)) {
+    return { ok: false, error: "Take profit is on the wrong side of the current price" };
+  }
+  if (req.stopLoss === null) delete tr.stopLoss;
+  else if (req.stopLoss !== undefined) tr.stopLoss = round(tr.instrument, req.stopLoss);
+  if (req.takeProfit === null) delete tr.takeProfit;
+  else if (req.takeProfit !== undefined) tr.takeProfit = round(tr.instrument, req.takeProfit);
+  return { ok: true };
+}
+
+// ---------- calendar ----------
+
+/** A few typical releases around "now" so the calendar UI can be developed without MT5. */
+export function mockCalendar(): CalendarEvent[] {
+  const now = Math.floor(nowSec() / 60) * 60;
+  const ev = (
+    id: number,
+    hoursFromNow: number,
+    currency: string,
+    name: string,
+    importance: 1 | 2 | 3,
+    actual: number | null,
+    forecast: number | null,
+    previous: number | null,
+    impact: CalendarEvent["impact"],
+    unit = 0,
+    multiplier = 0,
+    digits = 1,
+  ): CalendarEvent => ({
+    id: String(id),
+    time: now + Math.round(hoursFromNow * 3600),
+    currency,
+    country: currency,
+    name,
+    importance,
+    actual,
+    forecast,
+    previous,
+    unit,
+    multiplier,
+    digits,
+    impact,
+  });
+  return [
+    ev(1, -20, "JPY", "BoJ Interest Rate Decision", 3, 0.75, 0.75, 0.5, "none", 1, 0, 2),
+    ev(2, -9, "EUR", "German Ifo Business Climate", 2, 88.4, 87.6, 87.3, "positive"),
+    ev(3, -6, "GBP", "CPI y/y", 3, 3.1, 3.4, 3.6, "negative", 1),
+    ev(4, -3, "USD", "Initial Jobless Claims", 2, 241, 225, 230, "negative", 0, 1, 0),
+    ev(5, -2, "USD", "Core PCE Price Index m/m", 3, 0.1, 0.2, 0.2, "negative", 1),
+    ev(6, -1, "CAD", "GDP m/m", 2, 0.3, 0.1, -0.1, "positive", 1),
+    ev(7, 0.5, "USD", "New Home Sales", 3, null, 690, 676, "none", 0, 1, 0),
+    ev(8, 5, "AUD", "Retail Sales m/m", 2, null, 0.4, 0.2, "none", 1),
+    ev(9, 22, "EUR", "ECB President Lagarde Speaks", 3, null, null, null, "none", 0, 0, 0),
+  ];
+}
+
+// ---------- broker ----------
+
+function mockStream(instruments: InstrumentName[], signal: AbortSignal): ReadableStream<Uint8Array> {
+  const wanted = new Set(instruments);
+  let cleanup = () => {};
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const safeEnqueue = (chunk: Uint8Array) => {
+        try {
+          controller.enqueue(chunk);
+        } catch {
+          cleanup();
+        }
+      };
+      for (const t of mockQuotes(instruments)) safeEnqueue(tickEvent({ ...t, time: Date.now() / 1000 }));
+      const unsubscribe = mockSubscribe((tick) => {
+        if (wanted.has(tick.instrument)) safeEnqueue(tickEvent(tick));
+      });
+      const hb = setInterval(() => safeEnqueue(HEARTBEAT), 5000);
+      let done = false;
+      cleanup = () => {
+        if (done) return;
+        done = true;
+        unsubscribe();
+        clearInterval(hb);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+}
+
+export const mockBroker: Broker = {
+  getAccount: async () => mockAccount(),
+  getCandles: async (instrument, granularity, count) => mockCandles(instrument, granularity, count),
+  getClosedTrades: async () => mockHistory(),
+  getInstrumentMeta: async () => mockInstrumentMeta(),
+  placeMarketOrder: async (req) => mockPlaceOrder(req),
+  closeTrade: async (id) => mockCloseTrade(id),
+  modifyTrade: async (id, req) => mockModifyTrade(id, req),
+  getCalendar: async () => mockCalendar(),
+  streamTicks: async (instruments, signal) => mockStream(instruments, signal),
+};

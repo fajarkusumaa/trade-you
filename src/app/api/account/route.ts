@@ -1,18 +1,14 @@
 import { connection } from "next/server";
 import type { AccountResponse } from "@/lib/types";
-import { isMockMode } from "@/lib/server/credentials";
-import { getAccountSummary, getOpenTrades } from "@/lib/server/oanda";
-import { mockAccount } from "@/lib/server/mock";
-import { errorResponse, json, requireCredentials } from "@/lib/server/http";
+import { getBroker } from "@/lib/server/broker";
+import { errorResponse, json } from "@/lib/server/http";
 
 export async function GET() {
   await connection();
-  if (isMockMode()) return json<AccountResponse>(mockAccount());
-  const creds = await requireCredentials();
-  if (creds instanceof Response) return creds;
+  const broker = await getBroker();
+  if (broker instanceof Response) return broker;
   try {
-    const [account, trades] = await Promise.all([getAccountSummary(creds), getOpenTrades(creds)]);
-    return json<AccountResponse>({ account, trades });
+    return json<AccountResponse>(await broker.getAccount());
   } catch (e) {
     return errorResponse(e);
   }

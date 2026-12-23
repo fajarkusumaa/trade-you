@@ -1,16 +1,13 @@
 import { connection } from "next/server";
-import { isMockMode } from "@/lib/server/credentials";
-import { getClosedTrades } from "@/lib/server/oanda";
-import { mockHistory } from "@/lib/server/mock";
-import { errorResponse, json, requireCredentials } from "@/lib/server/http";
+import { getBroker } from "@/lib/server/broker";
+import { errorResponse, json } from "@/lib/server/http";
 
 export async function GET() {
   await connection();
-  if (isMockMode()) return json(mockHistory());
-  const creds = await requireCredentials();
-  if (creds instanceof Response) return creds;
+  const broker = await getBroker();
+  if (broker instanceof Response) return broker;
   try {
-    return json(await getClosedTrades(creds));
+    return json(await broker.getClosedTrades());
   } catch (e) {
     return errorResponse(e);
   }
